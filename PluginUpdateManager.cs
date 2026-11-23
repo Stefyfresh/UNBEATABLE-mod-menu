@@ -115,7 +115,7 @@ namespace ModMenu
             }
             else
             {
-                ModMenu.Logger.LogWarning($"Check for updates failed for {plugin.Info.Metadata.GUID}! {request.result} {request.responseCode}");
+                ModMenu.Logger.LogWarning($"Check for updates failed for {plugin.Info.Metadata.GUID}! {request.error}");
             }
             yield break;
         }
