@@ -30,7 +30,7 @@ namespace ModMenu
     {
         public const string PLUGIN_GUID = "com.stefyfresh.ModMenu";
         public const string PLUGIN_NAME = "Mod Menu";
-        public const string PLUGIN_VERSION = "1.1.0";
+        public const string PLUGIN_VERSION = "1.1.1";
         internal static new ManualLogSource Logger;
 
         // Internal mod options

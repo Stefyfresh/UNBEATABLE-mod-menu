@@ -37,11 +37,11 @@ namespace ModMenu
                             if (Regex.IsMatch(foundURL, @"github\.com\/(.+?)\/(.+?)") && uri.Segments.Count() == 3)
                             {
                                 // Extract author and repo from URI
-                                string author = uri.Segments[1].TrimEnd('/').ToString();
-                                string repo = uri.Segments[2].TrimEnd('/').ToString();
+                                string author = uri.Segments[1].TrimEnd('/');
+                                string repo = uri.Segments[2].TrimEnd('/');
                                 string requestURL = $"https://api.github.com/repos/{author}/{repo}/releases/latest";
 
-                                ModMenu.Instance.StartCoroutine(PluginUpdateFetch(requestURL, plugin, foundURL));
+                                ModMenu.Instance.StartCoroutine(PluginUpdateFetch(requestURL, plugin, uri));
                             }
                         }
                     }
@@ -80,7 +80,7 @@ namespace ModMenu
         }
 
 
-        private static IEnumerator PluginUpdateFetch(string URL, BaseUnityPlugin plugin, string originalURL)
+        private static IEnumerator PluginUpdateFetch(string URL, BaseUnityPlugin plugin, Uri uri)
         {
             // Send request
             UnityWebRequest request = UnityWebRequest.Get(URL);
@@ -89,35 +89,61 @@ namespace ModMenu
             // Handle response
             if (request.result == UnityWebRequest.Result.Success)
             {
-                // Get JSON data
-                string text = request.downloadHandler.text;
-                JObject jsonData = JObject.Parse(text);
-                if (jsonData.TryGetValue("tag_name", out JToken tagToken))
-                {
-                    string versionString = (string)tagToken;
-                    Version version = Version.Parse(versionString.TrimStart('v', 'V'));
+                // Success
+                HandleResponse(request, plugin, uri.ToString());
+            }
+            else if (request.responseCode == 404)
+            {
+                // 404, check for a pre-release in this case since they aren't included in /releases/latest
+                string author = uri.Segments[1].TrimEnd('/');
+                string repo = uri.Segments[2].TrimEnd('/');
+                URL = $"https://api.github.com/repos/{author}/{repo}/releases?per_page=1";
 
-                    // Check if version is newer
-                    if (version.CompareTo(plugin.Info.Metadata.Version) == 1)
+                request = UnityWebRequest.Get(URL);
+                yield return request.SendWebRequest();
+
+                if (request.result == UnityWebRequest.Result.Success) HandleResponse(request, plugin, uri.ToString());
+                else ModMenu.Logger.LogWarning($"Check for updates failed for {plugin.Info.Metadata.GUID}! {request.error}");
+            }
+            else ModMenu.Logger.LogWarning($"Check for updates failed for {plugin.Info.Metadata.GUID}! {request.error}");
+
+            yield break;
+        }
+
+
+        private static void HandleResponse(UnityWebRequest request, BaseUnityPlugin plugin, string originalURL)
+        {
+            // Get JSON data
+            string text = request.downloadHandler.text;
+            JToken jsonData = JToken.Parse(text);
+
+            // Handle either an object or a top-level array
+            JObject jsonObject;
+            if (jsonData is JArray jsonArray) jsonObject = jsonArray[0] as JObject;
+            else jsonObject = jsonData as JObject;
+
+            if (jsonObject != null && jsonObject.TryGetValue("tag_name", out JToken tagToken))
+            {
+                string versionString = (string)tagToken;
+                Version version = Version.Parse(versionString.TrimStart('v', 'V'));
+
+                ModMenu.Logger.LogInfo($"Received latest for mod {plugin.Info.Metadata.GUID} {version} with current version {plugin.Info.Metadata.Version}");
+
+                // Check if version is newer
+                if (version.CompareTo(plugin.Info.Metadata.Version) == 1)
+                {
+                    // Add update info
+                    string updateURL = jsonObject.TryGetValue("html_url", out JToken urlToken) ? (string)urlToken : $"{originalURL}/releases/latest";
+                    ModMenu.Logger.LogMessage($"New version of mod {plugin.Info.Metadata.GUID} available! {tagToken}");
+                    pluginsWithUpdates.Add(new PluginUpdateInfo
                     {
-                        // Add update info
-                        string updateURL = jsonData.TryGetValue("html_url", out JToken urlToken) ? (string)urlToken : $"{originalURL}/releases/latest";
-                        ModMenu.Logger.LogMessage($"New version of mod {plugin.Info.Metadata.GUID} available! {tagToken}");
-                        pluginsWithUpdates.Add(new PluginUpdateInfo
-                        {
-                            plugin = plugin,
-                            oldVersion = plugin.Info.Metadata.Version,
-                            newVersion = version,
-                            URL = updateURL
-                        });
-                    }
+                        plugin = plugin,
+                        oldVersion = plugin.Info.Metadata.Version,
+                        newVersion = version,
+                        URL = updateURL
+                    });
                 }
             }
-            else
-            {
-                ModMenu.Logger.LogWarning($"Check for updates failed for {plugin.Info.Metadata.GUID}! {request.error}");
-            }
-            yield break;
         }
 
 
